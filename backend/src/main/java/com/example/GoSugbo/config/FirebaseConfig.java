@@ -5,6 +5,7 @@ import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
 import com.google.firebase.auth.FirebaseAuth;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -56,8 +57,10 @@ public class FirebaseConfig {
         return app;
     }
 
+    // ObjectProvider lets this bean be created even when firebaseApp() returned null
     @Bean
-    public FirebaseAuth firebaseAuth(FirebaseApp app) {
+    public FirebaseAuth firebaseAuth(ObjectProvider<FirebaseApp> appProvider) {
+        FirebaseApp app = appProvider.getIfAvailable();
         return app == null ? null : FirebaseAuth.getInstance(app);
     }
 
