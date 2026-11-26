@@ -1,0 +1,175 @@
+name: CI/CD
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Cancel superseded runs on the same branch/PR
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # ---------------------------------------------------------------- backend
+  backend:
+    name: Backend (build & test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+
+    # Throwaway database so @SpringBootTest can start (ddl-auto=none, so it stays empty)
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: gosugbo_test
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d gosugbo_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    # Dummy values only. Real secrets are never needed for tests.
+    env:
+      DB_URL: jdbc:postgresql://localhost:5432/gosugbo_test
+      DB_USERNAME: test
+      DB_PASSWORD: test
+      JWT_SECRET: ci-only-jwt-secret-ci-only-jwt-secret-ci-only-jwt-secret-1234
+      PAYMONGO_API_KEY: sk_test_dummy
+      GOOGLE_MAPS_API_KEY: dummy
+      CLOUDINARY_CLOUD_NAME: dummy
+      CLOUDINARY_API_KEY: dummy
+      CLOUDINARY_API_SECRET: dummy
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Build and run tests
+        run: mvn -B -ntp verify
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: backend/target/surefire-reports
+          if-no-files-found: ignore
+
+      - name: Upload JAR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gosugbo-jar
+          path: backend/target/*.jar
+          if-no-files-found: error
+
+  # -------------------------------------------------------------------- web
+  web:
+    name: Web (lint & build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      # "build" runs tsc -b (type-check) and then vite build
+      - name: Type-check and build
+        run: npm run build
+
+      - name: Upload build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
+
+  # ----------------------------------------------------------------- mobile
+  mobile:
+    name: Mobile (lint & type-check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type-check
+        run: npx tsc --noEmit
+
+  # ----------------------------------------------------------------- deploy
+  deploy:
+    name: Deploy to production
+    # Runs only on pushes to main, and only if ALL checks passed
+    needs: [backend, web, mobile]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Create a "production" environment in repo Settings > Environments.
+    # Add "Required reviewers" there if you want a manual approval step.
+    environment: production
+
+    steps:
+      - name: Download backend JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: gosugbo-jar
+          path: dist/backend
+
+      - name: Download web build
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist/web
+
+      # TODO: replace with your real deploy steps once you pick hosts.
+      - name: Deploy (placeholder)
+        run: |
+          echo "All checks passed. Artifacts ready:"
+          ls -lR dist | head -50
+          echo "Add backend + web deploy steps here."
+          echo "Mobile is shipped via EAS Build/Submit, not from this job."
