@@ -30,7 +30,7 @@ import type { CallSession, CallSignal } from "@/types/call";
 //   EXPO_PUBLIC_TURN_CREDENTIAL=...
 const TURN_URLS = (process.env.EXPO_PUBLIC_TURN_URLS ?? "")
   .split(",")
-  .map((s) => s.trim())
+  .map((s: string) => s.trim())
   .filter(Boolean);
 const TURN_USERNAME = process.env.EXPO_PUBLIC_TURN_USERNAME ?? "";
 const TURN_CREDENTIAL = process.env.EXPO_PUBLIC_TURN_CREDENTIAL ?? "";
