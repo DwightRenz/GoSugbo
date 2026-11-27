@@ -280,6 +280,9 @@ export default function RideTrackingScreen() {
     status === "completed" && isOnline && paymentStatus !== "paid";
   const showPaidChip = status === "completed" && paymentStatus === "paid";
 
+  // -------- sticky bottom action area (NEW) --------
+  const showFooterActions = canCancel || showPayCard;
+
   return (
     <SafeAreaView style={styles.screen} edges={["top"]}>
       <View style={styles.container}>
@@ -415,31 +418,6 @@ export default function RideTrackingScreen() {
             )}
           </View>
 
-          {showPayCard && (
-            <View style={styles.payCard}>
-              <Text style={styles.payTitle}>Pay your fare</Text>
-              <Text style={styles.paySubtitle}>
-                You&apos;ll be taken to a secure payment page to complete the
-                payment.
-              </Text>
-              <Pressable
-                onPress={handlePay}
-                disabled={paying}
-                accessibilityRole="button"
-                style={({ pressed }) => [
-                  styles.payButton,
-                  (pressed || paying) && styles.pressed,
-                ]}>
-                {paying ?
-                  <ActivityIndicator color="#FFFFFF" />
-                : <Text style={styles.payButtonText}>
-                    Pay {formatPeso(ride.fareAmount)} now
-                  </Text>
-                }
-              </Pressable>
-            </View>
-          )}
-
           {showPaidChip && (
             <View style={styles.paidChip}>
               <Text style={styles.paidChipText}>
@@ -459,21 +437,45 @@ export default function RideTrackingScreen() {
               ))}
             </View>
           )}
-
-          {canCancel && (
-            <Pressable
-              onPress={handleCancel}
-              disabled={cancelling}
-              style={({ pressed }) => [
-                styles.cancelButton,
-                (pressed || cancelling) && styles.pressed,
-              ]}>
-              {cancelling ?
-                <ActivityIndicator color="#FFFFFF" />
-              : <Text style={styles.cancelText}>Cancel ride</Text>}
-            </Pressable>
-          )}
         </ScrollView>
+
+        {showFooterActions && (
+          <SafeAreaView edges={["bottom"]} style={styles.footerSafeArea}>
+            <View style={styles.footer}>
+              {showPayCard && (
+                <Pressable
+                  onPress={handlePay}
+                  disabled={paying}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [
+                    styles.payButton,
+                    (pressed || paying) && styles.pressed,
+                  ]}>
+                  {paying ?
+                    <ActivityIndicator color="#FFFFFF" />
+                  : <Text style={styles.payButtonText}>
+                      Pay {formatPeso(ride.fareAmount)} now
+                    </Text>
+                  }
+                </Pressable>
+              )}
+
+              {canCancel && (
+                <Pressable
+                  onPress={handleCancel}
+                  disabled={cancelling}
+                  style={({ pressed }) => [
+                    styles.cancelButton,
+                    (pressed || cancelling) && styles.pressed,
+                  ]}>
+                  {cancelling ?
+                    <ActivityIndicator color="#FFFFFF" />
+                  : <Text style={styles.cancelText}>Cancel ride</Text>}
+                </Pressable>
+              )}
+            </View>
+          </SafeAreaView>
+        )}
 
         <RatingModal
           visible={showRatingModal}
@@ -575,6 +577,16 @@ const styles = StyleSheet.create({
     textAlign: "right",
   },
   timelineRow: { color: "#4C1C24", fontSize: 11, lineHeight: 18 },
+  footerSafeArea: {
+    backgroundColor: "#FFFFFF",
+    borderTopWidth: 1,
+    borderTopColor: "#E3CFB9",
+  },
+  footer: {
+    paddingHorizontal: 20,
+    paddingVertical: 13,
+    gap: 10,
+  },
   cancelButton: {
     minHeight: 48,
     borderRadius: 12,
@@ -583,6 +595,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   cancelText: { color: "#FFFFFF", fontSize: 14, fontWeight: "700" },
+  payButton: {
+    minHeight: 48,
+    borderRadius: 12,
+    backgroundColor: "#4C1C24",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  payButtonText: { color: "#FFFFFF", fontSize: 14, fontWeight: "700" },
   pressed: { opacity: 0.8 },
   center: {
     flex: 1,
@@ -607,25 +627,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   backHomeText: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
-  payCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: "#E3CFB9",
-    padding: 16,
-    gap: 10,
-  },
-  payTitle: { color: "#4C1C24", fontSize: 15, fontWeight: "800" },
-  paySubtitle: { color: "#88766E", fontSize: 12, lineHeight: 18 },
-  payButton: {
-    marginTop: 4,
-    minHeight: 48,
-    borderRadius: 12,
-    backgroundColor: "#4C1C24",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  payButtonText: { color: "#FFFFFF", fontSize: 14, fontWeight: "700" },
   paidChip: {
     alignSelf: "flex-start",
     backgroundColor: "#E3F5E9",

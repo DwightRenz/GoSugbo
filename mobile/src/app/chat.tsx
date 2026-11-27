@@ -99,7 +99,7 @@ export default function ChatScreen() {
     <SafeAreaView style={styles.screen} edges={["top"]}>
       <KeyboardAvoidingView
         style={styles.container}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
         keyboardVerticalOffset={Platform.OS === "ios" ? 8 : 0}>
         <View style={styles.header}>
           <Pressable
@@ -176,35 +176,37 @@ export default function ChatScreen() {
 
         {!!error && <Text style={styles.banner}>{error}</Text>}
 
-        <View style={styles.inputRow}>
-          <TextInput
-            ref={inputRef}
-            style={styles.input}
-            placeholder="Type a message…"
-            placeholderTextColor="#88766E"
-            value={draft}
-            onChangeText={setDraft}
-            maxLength={1000}
-            editable={!sending}
-            multiline
-            returnKeyType="send"
-            blurOnSubmit={false}
-            onSubmitEditing={handleSend}
-          />
-          <Pressable
-            onPress={handleSend}
-            disabled={!draft.trim() || sending}
-            accessibilityRole="button"
-            accessibilityLabel="Send message"
-            style={({ pressed }) => [
-              styles.sendButton,
-              (!draft.trim() || sending || pressed) && styles.sendDisabled,
-            ]}>
-            {sending ?
-              <ActivityIndicator color="#FFFFFF" />
-            : <Text style={styles.sendText}>Send</Text>}
-          </Pressable>
-        </View>
+        <SafeAreaView edges={["bottom"]} style={styles.inputSafeArea}>
+          <View style={styles.inputRow}>
+            <TextInput
+              ref={inputRef}
+              style={styles.input}
+              placeholder="Type a message…"
+              placeholderTextColor="#88766E"
+              value={draft}
+              onChangeText={setDraft}
+              maxLength={1000}
+              editable={!sending}
+              multiline
+              returnKeyType="send"
+              blurOnSubmit={false}
+              onSubmitEditing={handleSend}
+            />
+            <Pressable
+              onPress={handleSend}
+              disabled={!draft.trim() || sending}
+              accessibilityRole="button"
+              accessibilityLabel="Send message"
+              style={({ pressed }) => [
+                styles.sendButton,
+                (!draft.trim() || sending || pressed) && styles.sendDisabled,
+              ]}>
+              {sending ?
+                <ActivityIndicator color="#FFFFFF" />
+              : <Text style={styles.sendText}>Send</Text>}
+            </Pressable>
+          </View>
+        </SafeAreaView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -253,14 +255,16 @@ const styles = StyleSheet.create({
   bubbleTime: { fontSize: 10, marginTop: 4 },
   bubbleTimeMine: { color: "#F3D6C6" },
   bubbleTimeOther: { color: "#88766E" },
+  inputSafeArea: {
+    backgroundColor: "#FFFFFF",
+    borderTopWidth: 1,
+    borderTopColor: "#E3CFB9",
+  },
   inputRow: {
     flexDirection: "row",
     alignItems: "flex-end",
     padding: 10,
     gap: 8,
-    borderTopWidth: 1,
-    borderTopColor: "#E3CFB9",
-    backgroundColor: "#FFFFFF",
   },
   input: {
     flex: 1,
@@ -310,5 +314,3 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
 });
-
-

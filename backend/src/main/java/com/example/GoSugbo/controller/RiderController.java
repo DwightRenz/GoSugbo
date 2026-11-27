@@ -1,5 +1,6 @@
 package com.example.GoSugbo.controller;
 
+import com.example.GoSugbo.dto.RideDtos.UpdateRiderProfileRequest;
 import com.example.GoSugbo.dto.DeliveryDtos.*;
 import com.example.GoSugbo.entity.User;
 import com.example.GoSugbo.exception.ApiException;
@@ -82,5 +83,18 @@ public class RiderController {
         }
 
         return updated;
+    }
+
+    // NEW: Update rider vehicle info (vehicle type & plate number)
+    @PatchMapping
+    @Operation(summary = "Update rider vehicle info")
+    public RiderProfileResponse updateProfile(
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
+            @RequestBody UpdateRiderProfileRequest request) {
+        return deliveryService.updateRiderProfile(
+                AddressController.currentUserId(jwt),
+                request.vehicleType(),
+                request.plateNumber()
+        );
     }
 }

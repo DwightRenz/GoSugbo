@@ -7,7 +7,7 @@ import {
   View,
 } from "react-native";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import BackArrow from "@/components/gosugbo/back-arrow";
 import { useAuth } from "@/context/AuthContext";
 import { useCall } from "@/hooks/use-call";
@@ -32,8 +32,6 @@ export default function CallScreen() {
   }>();
   const rideId = parseId(params.rideId);
   const title = firstParam(params.title);
-  // "incoming": opened by the provider because someone is calling us.
-  // "outgoing": opened by CallButton, so we place the call.
   const mode = firstParam(params.mode) === "incoming" ? "incoming" : "outgoing";
 
   const { user } = useAuth();
@@ -42,14 +40,20 @@ export default function CallScreen() {
   const [peerName, setPeerName] = useState<string | null>(null);
   const startedRef = useRef(false);
 
-  // Tell the provider this screen is open so it does not push a second one.
+  // GET SAFE AREA INSETS
+  const insets = useSafeAreaInsets();
+
+  // FALLBACK: If the device is edge-to-edge and insets fail to load (returns 0),
+  // we force a minimum bottom padding of 48 so the button is never hidden.
+  // 48 is the standard height of the Android gesture bar.
+  const bottomPadding = Math.max(insets.bottom, 48);
+
   useEffect(() => {
     call.setCallScreenOpen(true);
     return () => call.setCallScreenOpen(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Hang up / decline if the user leaves the screen mid-call.
   useEffect(() => {
     return () => {
       void call.leave();
@@ -57,7 +61,6 @@ export default function CallScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Look up the other person's name.
   useEffect(() => {
     if (rideId == null) return;
     let active = true;
@@ -74,8 +77,6 @@ export default function CallScreen() {
     };
   }, [rideId, isRider]);
 
-  // Only the caller auto-starts. The callee waits for the incoming ringing
-  // signal, so opening this screen never triggers a counter-call.
   useEffect(() => {
     if (rideId == null || mode !== "outgoing" || startedRef.current) return;
     startedRef.current = true;
@@ -83,7 +84,6 @@ export default function CallScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rideId, mode]);
 
-  // Opened as "incoming" but the call is already gone: don't spin forever.
   useEffect(() => {
     if (mode !== "incoming" || call.phase !== "idle") return;
     const t = setTimeout(goBack, 4000);
@@ -118,7 +118,7 @@ export default function CallScreen() {
       .toUpperCase() || "?";
 
   return (
-    <SafeAreaView style={s.screen} edges={["top"]}>
+    <View style={[s.screen, { paddingTop: insets.top }]}>
       <View style={s.container}>
         <View style={s.header}>
           <Pressable
@@ -152,64 +152,67 @@ export default function CallScreen() {
           {!!call.error && <Text style={s.error}>{call.error}</Text>}
         </View>
 
-        <View style={s.actions}>
-          {call.phase === "ringing" && (
-            <>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  void call.reject().finally(goBack);
-                }}
-                style={[s.round, s.decline]}>
-                <Text style={s.roundText}>Decline</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => void call.accept()}
-                style={[s.round, s.accept]}>
-                <Text style={s.roundText}>Accept</Text>
-              </Pressable>
-            </>
-          )}
-
-          {(call.phase === "calling" || call.phase === "active") && (
-            <>
-              {call.phase === "active" && (
+        {/* THE BOTTOM ACTION BAR */}
+        <View style={[s.actionsBar, { paddingBottom: bottomPadding }]}>
+          <View style={s.actions}>
+            {call.phase === "ringing" && (
+              <>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={call.toggleMute}
-                  style={[s.round, s.mute]}>
+                  onPress={() => {
+                    void call.reject().finally(goBack);
+                  }}
+                  style={[s.round, s.decline]}>
+                  <Text style={s.roundText}>Decline</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void call.accept()}
+                  style={[s.round, s.accept]}>
+                  <Text style={s.roundText}>Accept</Text>
+                </Pressable>
+              </>
+            )}
+
+            {(call.phase === "calling" || call.phase === "active") && (
+              <>
+                {call.phase === "active" && (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={call.toggleMute}
+                    style={[s.round, s.mute]}>
+                    <Text style={s.roundText}>
+                      {call.muted ? "Unmute" : "Mute"}
+                    </Text>
+                  </Pressable>
+                )}
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    void call.hangup().finally(goBack);
+                  }}
+                  style={[s.round, s.decline]}>
                   <Text style={s.roundText}>
-                    {call.muted ? "Unmute" : "Mute"}
+                    {call.phase === "calling" ? "Cancel" : "Hang up"}
                   </Text>
                 </Pressable>
-              )}
+              </>
+            )}
+
+            {call.phase === "ended" && (
               <Pressable
                 accessibilityRole="button"
-                onPress={() => {
-                  void call.hangup().finally(goBack);
-                }}
-                style={[s.round, s.decline]}>
-                <Text style={s.roundText}>
-                  {call.phase === "calling" ? "Cancel" : "Hang up"}
-                </Text>
+                onPress={goBack}
+                style={[s.round, s.accept]}>
+                <Text style={s.roundText}>Close</Text>
               </Pressable>
-            </>
-          )}
+            )}
 
-          {call.phase === "ended" && (
-            <Pressable
-              accessibilityRole="button"
-              onPress={goBack}
-              style={[s.round, s.accept]}>
-              <Text style={s.roundText}>Close</Text>
-            </Pressable>
-          )}
-
-          {call.phase === "idle" && <ActivityIndicator color="#4C1C24" />}
+            {call.phase === "idle" && <ActivityIndicator color="#4C1C24" />}
+          </View>
         </View>
       </View>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -256,11 +259,16 @@ const s = StyleSheet.create({
     paddingHorizontal: 12,
   },
   error: { color: "#A92D36", fontSize: 12, textAlign: "center", marginTop: 8 },
+  actionsBar: {
+    backgroundColor: "#F3E9DB",
+    width: "100%",
+  },
   actions: {
     flexDirection: "row",
     justifyContent: "center",
     gap: 16,
-    padding: 24,
+    paddingHorizontal: 24,
+    paddingTop: 16,
   },
   round: {
     minHeight: 56,

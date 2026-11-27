@@ -214,3 +214,14 @@ export async function uploadRiderProfilePicture(input: {
     timeoutMs: 30000,
   });
 }
+
+export function updateRiderProfile(input: {
+  vehicleType?: string;
+  plateNumber?: string;
+}) {
+  return request<RiderProfile>("/api/riders/me", {
+    method: "PATCH",
+    auth: true,
+    body: input,
+  });
+}

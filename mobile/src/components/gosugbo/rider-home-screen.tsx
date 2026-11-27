@@ -11,6 +11,7 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -20,15 +21,17 @@ import { useRiderStats } from "@/hooks/use-rider-stats";
 import { useAvailableRides } from "@/hooks/use-available-rides";
 import { useActiveRide } from "@/hooks/use-active-ride";
 import { useRiderLocationPush } from "@/hooks/use-rider-location-push";
-import CallButton from "./call-button"; // NEW
+import CallButton from "./call-button";
 import {
   fetchMyRiderProfile,
   setAvailability,
   uploadRiderProfilePicture,
+  updateRiderProfile,
+  type RiderProfile,
 } from "@/services/riderService";
 import LogoutButton from "./logout-button";
 import RiderAvatar from "./rider-avatar";
-import ChatButton from "./chat-button"; // NEW
+import ChatButton from "./chat-button";
 
 const ink = "#621B28";
 const images = {
@@ -38,6 +41,15 @@ const images = {
   profile: require("../../../assets/home/profile-pin.png"),
 };
 type IconName = keyof typeof images | "home" | "calendar" | "coins" | "star";
+
+const VEHICLE_TYPES = [
+  "motorcycle",
+  "tricycle",
+  "bicycle",
+  "car",
+  "van",
+  "truck",
+];
 
 function Icon({ name, white = false }: { name: IconName; white?: boolean }) {
   const color = white ? "#FFFFFF" : ink;
@@ -71,13 +83,7 @@ function Icon({ name, white = false }: { name: IconName; white?: boolean }) {
   );
 }
 
-const shortcuts: {
-  title: string;
-  detail: string;
-  icon: IconName;
-  color: string;
-  arrow: string;
-}[] = [
+const shortcuts = [
   {
     title: "Find Rides",
     detail: "Accept nearby bookings",
@@ -106,13 +112,14 @@ const shortcuts: {
     color: "#F4D6D0",
     arrow: "#A35050",
   },
-];
-const tabs: { title: string; icon: IconName }[] = [
+] as const;
+
+const tabs = [
   { title: "Home", icon: "home" },
   { title: "Trips", icon: "receipt" },
   { title: "Earnings", icon: "coins" },
   { title: "Profile", icon: "profile" },
-];
+] as const;
 
 function money(amount: number | null) {
   if (amount == null) return "—";
@@ -128,7 +135,6 @@ const NEXT_ACTION: Record<
   in_progress: { label: "Complete trip", status: "completed" },
 };
 
-// NEW — statuses during which the customer and rider can chat.
 const CHAT_ENABLED: ReadonlyArray<string> = [
   "accepted",
   "arrived_pickup",
@@ -144,10 +150,19 @@ export default function RiderHomeScreen() {
   const [panel, setPanel] = useState<string | null>(null);
   const [available, setAvailable] = useState(true);
 
+  const [riderProfile, setRiderProfile] = useState<RiderProfile | null>(null);
   const [profileImage, setProfileImage] = useState<string | null>(
     user?.profileImage ?? null,
   );
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+
+  // --- Edit Modal State ---
+  const [editField, setEditField] = useState<
+    "vehicleType" | "plateNumber" | null
+  >(null);
+  const [editValue, setEditValue] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  // ------------------------
 
   const board = useAvailableRides(online);
   const active = useActiveRide(online);
@@ -164,6 +179,7 @@ export default function RiderHomeScreen() {
         if (!alive) return;
         setOnline(p.available);
         setProfileImage(p.profileImage ?? null);
+        setRiderProfile(p);
       })
       .catch(() => {});
     return () => {
@@ -187,6 +203,7 @@ export default function RiderHomeScreen() {
     try {
       const profile = await setAvailability(next);
       setOnline(profile.available);
+      setRiderProfile(profile);
     } catch (e: any) {
       setOnline(previous);
       Alert.alert(
@@ -196,6 +213,68 @@ export default function RiderHomeScreen() {
     } finally {
       setTogglingOnline(false);
     }
+  }
+
+  async function onChangeAvatar() {
+    if (uploadingAvatar) return;
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert(
+        "Permission needed",
+        "Allow photo access to choose a profile picture.",
+      );
+      return;
+    }
+    const picked = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.85,
+    });
+    if (picked.canceled || picked.assets.length === 0) return;
+
+    const asset = picked.assets[0];
+    setUploadingAvatar(true);
+    try {
+      const updated = await uploadRiderProfilePicture({
+        uri: asset.uri,
+        mimeType: asset.mimeType ?? "image/jpeg",
+        fileName: asset.fileName ?? "profile.jpg",
+      });
+      setProfileImage(updated.profileImage ?? null);
+      setRiderProfile(updated);
+    } catch (e: any) {
+      Alert.alert(
+        "Could not upload picture",
+        e?.message ?? "Please try again.",
+      );
+    } finally {
+      setUploadingAvatar(false);
+    }
+  }
+
+  async function handleSaveEdit() {
+    if (!editField || !riderProfile) return;
+    setSavingEdit(true);
+    try {
+      const updated = await updateRiderProfile({
+        [editField]: editValue.trim(),
+      });
+      setRiderProfile(updated);
+      setEditField(null);
+    } catch (e: any) {
+      Alert.alert("Update failed", e?.message ?? "Could not save changes.");
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  function openEdit(
+    field: "vehicleType" | "plateNumber",
+    currentValue: string,
+  ) {
+    setEditField(field);
+    setEditValue(currentValue);
   }
 
   async function onAccept() {
@@ -228,45 +307,6 @@ export default function RiderHomeScreen() {
     active.refresh();
   }
 
-  async function onChangeAvatar() {
-    if (uploadingAvatar) return;
-
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert(
-        "Permission needed",
-        "Allow photo access to choose a profile picture.",
-      );
-      return;
-    }
-
-    const picked = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.85,
-    });
-    if (picked.canceled || picked.assets.length === 0) return;
-
-    const asset = picked.assets[0];
-    setUploadingAvatar(true);
-    try {
-      const updated = await uploadRiderProfilePicture({
-        uri: asset.uri,
-        mimeType: asset.mimeType ?? "image/jpeg",
-        fileName: asset.fileName ?? "profile.jpg",
-      });
-      setProfileImage(updated.profileImage ?? null);
-    } catch (e: any) {
-      Alert.alert(
-        "Could not upload picture",
-        e?.message ?? "Please try again.",
-      );
-    } finally {
-      setUploadingAvatar(false);
-    }
-  }
-
   const activeRide = active.ride;
   const availableRide = board.ride;
   const action = activeRide ? NEXT_ACTION[activeRide.status] : null;
@@ -279,7 +319,6 @@ export default function RiderHomeScreen() {
       : "Active ride"
     : availableRide ? "New Ride Request"
     : "No Requests";
-
   const route =
     activeRide ?
       {
@@ -298,10 +337,8 @@ export default function RiderHomeScreen() {
         fare: availableRide.estimatedFare,
       }
     : null;
-
   const showAccept = !activeRide && !!availableRide;
   const showAdvance = !!activeRide && !!action;
-  // NEW — chat is available on an assigned ride, from accepted to completed.
   const showChat = !!activeRide && CHAT_ENABLED.includes(activeRide.status);
   const busy = active.updating || board.accepting;
 
@@ -315,12 +352,10 @@ export default function RiderHomeScreen() {
     if (!count || avg <= 0) return "—";
     return `${avg.toFixed(1)} ★`;
   })();
-
   const ratingSubLabel =
     !stats || stats.ratingCount === 0 ?
       "No ratings yet"
     : `${stats.ratingCount} rating${stats.ratingCount === 1 ? "" : "s"}`;
-
   const initials =
     `${user?.firstName?.[0] ?? ""}${user?.lastName?.[0] ?? ""}`.toUpperCase() ||
     "R";
@@ -338,6 +373,7 @@ export default function RiderHomeScreen() {
               tintColor={ink}
             />
           }>
+          {/* ... (Header, Greeting, Stats, Grid remain unchanged) ... */}
           <View style={s.header}>
             <View style={s.brandRow}>
               <Text style={s.logo}>GoSugbo·</Text>
@@ -378,7 +414,6 @@ export default function RiderHomeScreen() {
           <Text style={s.subtitle}>
             {online ? "Ready to take a trip?" : "Go online when you’re ready."}
           </Text>
-
           <View style={s.stats}>
             {[
               {
@@ -404,12 +439,10 @@ export default function RiderHomeScreen() {
               </View>
             ))}
           </View>
-
           <Text style={s.ratingNote}>
             Rating: {ratingValue}
             {stats && stats.ratingCount > 0 ? ` · ${ratingSubLabel}` : ""}
           </Text>
-
           <View style={s.grid}>
             {shortcuts.map((item) => (
               <Pressable
@@ -432,7 +465,6 @@ export default function RiderHomeScreen() {
               </Pressable>
             ))}
           </View>
-
           <View style={s.sectionHeader}>
             <Text style={s.sectionTitle}>Current Task</Text>
             <Pressable
@@ -480,8 +512,6 @@ export default function RiderHomeScreen() {
                 </Text>
               }
             </View>
-
-            {/* NEW — chat entry for an assigned ride. Sits above Accept/Advance. */}
             {showChat && activeRide && (
               <View style={s.chatRow}>
                 <ChatButton
@@ -496,7 +526,6 @@ export default function RiderHomeScreen() {
                 />
               </View>
             )}
-
             {showAccept && (
               <Pressable
                 accessibilityRole="button"
@@ -513,7 +542,6 @@ export default function RiderHomeScreen() {
                 : <Text style={s.acceptText}>Accept</Text>}
               </Pressable>
             )}
-
             {showAdvance && action && (
               <Pressable
                 accessibilityRole="button"
@@ -541,7 +569,8 @@ export default function RiderHomeScreen() {
               key={tab.title}
               accessibilityRole="tab"
               accessibilityState={{ selected: tab.title === "Home" }}
-              onPress={() => openFeature(tab.title)}>
+              onPress={() => openFeature(tab.title)}
+              style={s.tab}>
               <View style={[s.tabIcon, tab.title === "Home" && s.activeTab]}>
                 <Icon name={tab.icon} />
               </View>
@@ -553,6 +582,7 @@ export default function RiderHomeScreen() {
         </View>
       </View>
 
+      {/* --- PROFILE MODAL --- */}
       <Modal
         visible={panel !== null}
         animationType="slide"
@@ -561,7 +591,9 @@ export default function RiderHomeScreen() {
         <View style={s.modalBackdrop}>
           <SafeAreaView style={s.sheet}>
             <View style={s.sectionHeader}>
-              <Text style={s.sectionTitle}>{panel}</Text>
+              <Text style={s.sectionTitle}>
+                {panel === "Profile" ? "My Account" : panel}
+              </Text>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Close panel"
@@ -601,10 +633,68 @@ export default function RiderHomeScreen() {
                     </Pressable>
                   </View>
                 </View>
-                <Text style={[s.sheetText, { marginTop: 14 }]}>
-                  Vehicle and document management will appear here when
-                  connected.
-                </Text>
+
+                <View style={s.profileDetails}>
+                  {/* --- VEHICLE TYPE --- */}
+                  <View style={s.detailRow}>
+                    <Text style={s.detailLabel}>Vehicle Type</Text>
+                    <View style={s.detailValueRow}>
+                      <Text style={s.detailValue}>
+                        {riderProfile?.vehicleType ?
+                          riderProfile.vehicleType.charAt(0).toUpperCase() +
+                          riderProfile.vehicleType.slice(1)
+                        : "Not set"}
+                      </Text>
+                      <Pressable
+                        onPress={() =>
+                          openEdit(
+                            "vehicleType",
+                            riderProfile?.vehicleType ?? "motorcycle",
+                          )
+                        }
+                        style={s.editBtn}>
+                        <Text style={s.editBtnText}>Edit</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  {/* --- PLATE NUMBER --- */}
+                  <View style={s.detailRow}>
+                    <Text style={s.detailLabel}>Plate Number</Text>
+                    <View style={s.detailValueRow}>
+                      <Text style={s.detailValue}>
+                        {riderProfile?.plateNumber || "Not set"}
+                      </Text>
+                      <Pressable
+                        onPress={() =>
+                          openEdit(
+                            "plateNumber",
+                            riderProfile?.plateNumber ?? "",
+                          )
+                        }
+                        style={s.editBtn}>
+                        <Text style={s.editBtnText}>Edit</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  {/* --- READ ONLY STATS --- */}
+                  <View style={s.detailRow}>
+                    <Text style={s.detailLabel}>Total Deliveries</Text>
+                    <Text style={s.detailValue}>
+                      {riderProfile?.totalDeliveries ?? 0}
+                    </Text>
+                  </View>
+                  <View style={s.detailRow}>
+                    <Text style={s.detailLabel}>Rating</Text>
+                    <Text style={s.detailValue}>
+                      {riderProfile?.ratingAvg ?
+                        `${riderProfile.ratingAvg.toFixed(1)} ★ (${riderProfile.ratingCount})`
+                      : "No ratings"}
+                    </Text>
+                  </View>
+                </View>
+
                 <View style={s.logout}>
                   <LogoutButton />
                 </View>
@@ -633,11 +723,74 @@ export default function RiderHomeScreen() {
           </SafeAreaView>
         </View>
       </Modal>
+
+      {/* --- EDIT MODAL --- */}
+      <Modal
+        visible={editField !== null}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setEditField(null)}>
+        <View style={s.modalBackdrop}>
+          <View style={s.editSheet}>
+            <Text style={s.editTitle}>
+              {editField === "vehicleType" ?
+                "Edit Vehicle Type"
+              : "Edit Plate Number"}
+            </Text>
+
+            {editField === "vehicleType" ?
+              <View style={s.optionsList}>
+                {VEHICLE_TYPES.map((type) => (
+                  <Pressable
+                    key={type}
+                    onPress={() => setEditValue(type)}
+                    style={[
+                      s.optionBtn,
+                      editValue === type && s.optionBtnActive,
+                    ]}>
+                    <Text
+                      style={[
+                        s.optionText,
+                        editValue === type && s.optionTextActive,
+                      ]}>
+                      {type.charAt(0).toUpperCase() + type.slice(1)}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            : <TextInput
+                style={s.editInput}
+                value={editValue}
+                onChangeText={setEditValue}
+                autoCapitalize="characters"
+                autoFocus
+                placeholder="e.g. ABC 1234"
+                placeholderTextColor="#B0A093"
+              />
+            }
+
+            <View style={s.editActions}>
+              <Pressable onPress={() => setEditField(null)} style={s.cancelBtn}>
+                <Text style={s.cancelBtnText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                onPress={handleSaveEdit}
+                disabled={savingEdit}
+                style={s.saveBtn}>
+                {savingEdit ?
+                  <ActivityIndicator size="small" color="#FFF" />
+                : <Text style={s.saveBtnText}>Save</Text>}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const s = StyleSheet.create({
+  // ... (Your existing styles remain here, just adding the new Edit Modal styles at the bottom) ...
   screen: { flex: 1, backgroundColor: "#FFF3E9" },
   container: { flex: 1, width: "100%", maxWidth: 520, alignSelf: "center" },
   content: { paddingHorizontal: 18, paddingTop: 18, paddingBottom: 22 },
@@ -859,12 +1012,11 @@ const s = StyleSheet.create({
   },
   acceptText: { color: "#FFFFFF", fontWeight: "700", fontSize: 16 },
   offlineNote: { fontSize: 11, color: "#8B766B", marginTop: 8 },
-  // NEW
   chatRow: {
     width: "100%",
     flexDirection: "row",
     justifyContent: "flex-end",
-    gap: 10, // NEW
+    gap: 10,
     marginTop: 2,
   },
   disabled: { opacity: 0.4 },
@@ -929,4 +1081,114 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   changePhotoText: { color: ink, fontSize: 13, fontWeight: "700" },
+  profileDetails: {
+    marginTop: 20,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#F2DFD2",
+  },
+  detailRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F9ECE4",
+  },
+  detailLabel: { color: "#8B766B", fontSize: 14 },
+  detailValueRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  detailValue: { color: ink, fontSize: 14, fontWeight: "600" },
+  editBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    backgroundColor: "#FBEBD9",
+    borderRadius: 8,
+  },
+  editBtnText: { color: ink, fontSize: 12, fontWeight: "700" },
+
+  // --- NEW: Edit Modal Styles ---
+  editSheet: {
+    backgroundColor: "#FFFFFF",
+    marginHorizontal: 24,
+    marginBottom: "auto",
+    marginTop: "auto",
+    borderRadius: 20,
+    padding: 24,
+    width: "90%",
+    maxWidth: 400,
+    alignSelf: "center",
+  },
+  editTitle: {
+    fontSize: 18,
+    fontWeight: "800",
+    color: ink,
+    marginBottom: 20,
+    textAlign: "center",
+  },
+  editInput: {
+    borderWidth: 1,
+    borderColor: "#EBD6C8",
+    borderRadius: 12,
+    padding: 14,
+    fontSize: 16,
+    color: ink,
+    backgroundColor: "#FFFBF7",
+    marginBottom: 20,
+  },
+  optionsList: {
+    gap: 8,
+    marginBottom: 20,
+  },
+  optionBtn: {
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#EBD6C8",
+    backgroundColor: "#FFFBF7",
+  },
+  optionBtnActive: {
+    borderColor: ink,
+    backgroundColor: "#FBEBD9",
+  },
+  optionText: {
+    fontSize: 15,
+    color: "#8B766B",
+    textAlign: "center",
+  },
+  optionTextActive: {
+    color: ink,
+    fontWeight: "700",
+  },
+  editActions: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 12,
+    marginTop: 10,
+  },
+  cancelBtn: {
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+  },
+  cancelBtnText: {
+    color: "#8B766B",
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  saveBtn: {
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+    borderRadius: 12,
+    backgroundColor: ink,
+    minWidth: 80,
+    alignItems: "center",
+  },
+  saveBtnText: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "700",
+  },
 });

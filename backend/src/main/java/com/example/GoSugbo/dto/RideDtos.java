@@ -40,6 +40,12 @@ public final class RideDtos {
 
     public record CancelRideRequest(String reason) {}
 
+    // NEW: Request body for updating rider vehicle info
+    public record UpdateRiderProfileRequest(
+            String vehicleType,
+            String plateNumber
+    ) {}
+
     // ----------------------------------------------------------- responses
 
     public record RideTypeResponse(
@@ -120,7 +126,6 @@ public final class RideDtos {
             String notes,
             String paymentStatus,
             String paymentMethod,
-            // NEW -------------------------------------------------
             Integer riderRating,
             String riderRatingComment,
             LocalDateTime riderRatedAt
@@ -206,7 +211,6 @@ public final class RideDtos {
         }
     }
 
-    // ------------------------------------------------------ NEW: rating
     public record RateRideRequest(
             @jakarta.validation.constraints.Min(1)
             @jakarta.validation.constraints.Max(5)

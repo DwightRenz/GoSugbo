@@ -250,7 +250,6 @@ public class DeliveryService {
         }
         p.setAvailable(available);
         RiderProfile saved = riders.save(p);
-        // CHANGED — include the User row so profileImage etc. stay populated
         return RiderProfileResponse.from(saved, users.findById(riderId).orElse(null));
     }
 
@@ -262,22 +261,41 @@ public class DeliveryService {
         p.setCurrentLng(req.lng());
         RiderProfile saved = riders.save(p);
 
-        // push to the active delivery's subscribers, if any
         deliveries.findFirstByRiderIdAndStatusInOrderByCreatedAtDesc(riderId, ACTIVE)
                 .ifPresent(d -> trackingBroadcaster.deliveryLocation(
                         d.getDeliveryId(), riderId, req.lat(), req.lng()));
 
-        // CHANGED — include the User row so profileImage etc. stay populated
         return RiderProfileResponse.from(saved, users.findById(riderId).orElse(null));
     }
 
     @Transactional(readOnly = true)
     public RiderProfileResponse getProfile(int riderId) {
-        // CHANGED — load both the profile and the user, and pass both to the factory
         RiderProfile p = riders.findById(riderId)
                 .orElseThrow(() -> ApiException.notFound("Rider profile not found"));
         User u = users.findById(riderId).orElse(null);
         return RiderProfileResponse.from(p, u);
+    }
+
+    // NEW: Update rider vehicle info
+    @Transactional
+    public RiderProfileResponse updateRiderProfile(int riderId, String vehicleTypeStr, String plateNumber) {
+        RiderProfile p = riders.findById(riderId)
+                .orElseThrow(() -> ApiException.notFound("Rider profile not found"));
+
+        if (vehicleTypeStr != null && !vehicleTypeStr.isBlank()) {
+            try {
+                p.setVehicleType(VehicleType.fromValue(vehicleTypeStr));
+            } catch (IllegalArgumentException e) {
+                throw ApiException.badRequest("Invalid vehicle type: " + vehicleTypeStr);
+            }
+        }
+
+        if (plateNumber != null) {
+            p.setPlateNumber(plateNumber.trim().isEmpty() ? null : plateNumber.trim());
+        }
+
+        RiderProfile saved = riders.save(p);
+        return RiderProfileResponse.from(saved, users.findById(riderId).orElse(null));
     }
 
     // ---------------------------------------------------------------- helpers
