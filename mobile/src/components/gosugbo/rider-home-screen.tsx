@@ -20,7 +20,15 @@ import { useAuth } from "@/context/AuthContext";
 import { useRiderStats } from "@/hooks/use-rider-stats";
 import { useAvailableRides } from "@/hooks/use-available-rides";
 import { useActiveRide } from "@/hooks/use-active-ride";
-import { useRiderLocationPush } from "@/hooks/use-rider-location-push";
+import { useAvailableDeliveries } from "@/hooks/use-available-deliveries";
+import {
+  useActiveDelivery,
+  type DeliveryAdvanceStatus,
+} from "@/hooks/use-active-delivery";
+import {
+  useDeliveryLocationPush,
+  useRiderLocationPush,
+} from "@/hooks/use-rider-location-push";
 import CallButton from "./call-button";
 import {
   fetchMyRiderProfile,
@@ -36,6 +44,7 @@ import ChatButton from "./chat-button";
 const ink = "#621B28";
 const images = {
   ride: require("../../../assets/home/Motorcycle.png"),
+  food: require("../../../assets/home/Food.png"),
   pin: require("../../../assets/home/map-pin.png"),
   receipt: require("../../../assets/home/orders-pin.png"),
   profile: require("../../../assets/home/profile-pin.png"),
@@ -135,12 +144,47 @@ const NEXT_ACTION: Record<
   in_progress: { label: "Complete trip", status: "completed" },
 };
 
+const NEXT_DELIVERY_ACTION: Record<
+  string,
+  { label: string; status: DeliveryAdvanceStatus }
+> = {
+  assigned: { label: "Accept assignment", status: "accepted" },
+  accepted: { label: "At the store", status: "arrived_store" },
+  arrived_store: { label: "Picked up order", status: "picked_up" },
+  picked_up: { label: "Start delivery", status: "in_transit" },
+  in_transit: { label: "At the customer", status: "arrived_customer" },
+  arrived_customer: { label: "Complete delivery", status: "completed" },
+};
+
+const DELIVERY_TITLE: Record<string, string> = {
+  assigned: "Delivery assigned",
+  accepted: "Delivery accepted",
+  arrived_store: "At the store",
+  picked_up: "Order picked up",
+  in_transit: "Delivery in progress",
+  arrived_customer: "At the customer",
+  completed: "Delivered",
+  failed: "Delivery failed",
+  cancelled: "Delivery cancelled",
+};
+
 const CHAT_ENABLED: ReadonlyArray<string> = [
   "accepted",
   "arrived_pickup",
   "in_progress",
   "completed",
 ];
+
+type TaskOffer = {
+  key: string;
+  kind: "ride" | "delivery";
+  label: string;
+  from: string;
+  to: string;
+  fare: number | null;
+  accepting: boolean;
+  onAccept: () => Promise<void>;
+};
 
 export default function RiderHomeScreen() {
   const { user } = useAuth();
@@ -164,12 +208,24 @@ export default function RiderHomeScreen() {
   const [savingEdit, setSavingEdit] = useState(false);
   // ------------------------
 
-  const board = useAvailableRides(online);
+  // The rider has one active task at a time: a ride OR a food delivery.
   const active = useActiveRide(online);
+  const activeDelivery = useActiveDelivery(online);
+  const hasActiveTask = !!active.ride || !!activeDelivery.delivery;
+  // Wait until both active-task checks finish so we never show an offer the
+  // rider cannot accept while a job is already running.
+  const canShowOffers =
+    online && !hasActiveTask && !active.loading && !activeDelivery.loading;
+  const board = useAvailableRides(canShowOffers);
+  const deliveryBoard = useAvailableDeliveries(canShowOffers);
 
   useRiderLocationPush(
     active.ride?.rideId ?? null,
     active.ride?.status ?? null,
+  );
+  useDeliveryLocationPush(
+    activeDelivery.delivery?.id ?? null,
+    activeDelivery.delivery?.status ?? null,
   );
 
   useEffect(() => {
@@ -277,16 +333,41 @@ export default function RiderHomeScreen() {
     setEditValue(currentValue);
   }
 
-  async function onAccept() {
+  function guardOneTask(): boolean {
+    if (hasActiveTask) {
+      Alert.alert(
+        "Finish your current task",
+        "Complete or cancel your active job before accepting another one.",
+      );
+      return false;
+    }
+    return true;
+  }
+
+  async function onAcceptRide() {
+    if (!guardOneTask()) return;
     const assigned = await board.accept();
     if (!assigned) {
       if (board.error) Alert.alert("Could not accept ride", board.error);
       return;
     }
     active.seed(assigned);
+    deliveryBoard.refresh();
   }
 
-  async function onAdvance() {
+  async function onAcceptDelivery() {
+    if (!guardOneTask()) return;
+    const assigned = await deliveryBoard.accept();
+    if (!assigned) {
+      if (deliveryBoard.error)
+        Alert.alert("Could not accept order", deliveryBoard.error);
+      return;
+    }
+    activeDelivery.seed(assigned);
+    board.refresh();
+  }
+
+  async function onAdvanceRide() {
     if (!active.ride) return;
     const action = NEXT_ACTION[active.ride.status];
     if (!action) return;
@@ -298,28 +379,54 @@ export default function RiderHomeScreen() {
     if (updated.status === "completed") {
       refresh();
       board.refresh();
+      deliveryBoard.refresh();
+    }
+  }
+
+  async function onAdvanceDelivery() {
+    if (!activeDelivery.delivery) return;
+    const action = NEXT_DELIVERY_ACTION[activeDelivery.delivery.status];
+    if (!action) return;
+    const updated = await activeDelivery.advance(action.status);
+    if (!updated) {
+      if (activeDelivery.error)
+        Alert.alert("Delivery update failed", activeDelivery.error);
+      return;
+    }
+    if (updated.status === "completed") {
+      refresh();
+      board.refresh();
+      deliveryBoard.refresh();
     }
   }
 
   function onRefresh() {
     refresh();
-    board.refresh();
     active.refresh();
+    activeDelivery.refresh();
+    board.refresh();
+    deliveryBoard.refresh();
   }
 
   const activeRide = active.ride;
+  const activeDeliveryOrder = activeDelivery.delivery;
   const availableRide = board.ride;
-  const action = activeRide ? NEXT_ACTION[activeRide.status] : null;
+  const availableDelivery = deliveryBoard.order;
 
-  const title =
+  const rideAction = activeRide ? NEXT_ACTION[activeRide.status] : null;
+  const deliveryAction = activeDeliveryOrder ?
+    NEXT_DELIVERY_ACTION[activeDeliveryOrder.status]
+  : null;
+  const activeTitle =
     activeRide ?
       activeRide.status === "accepted" ? "Ride Accepted"
       : activeRide.status === "arrived_pickup" ? "At pickup"
       : activeRide.status === "in_progress" ? "Trip in progress"
       : "Active ride"
-    : availableRide ? "New Ride Request"
-    : "No Requests";
-  const route =
+    : activeDeliveryOrder ?
+      DELIVERY_TITLE[activeDeliveryOrder.status] ?? "Active delivery"
+    : null;
+  const activeRoute =
     activeRide ?
       {
         from: activeRide.pickup?.line1 ?? activeRide.pickup?.city ?? "Pickup",
@@ -329,18 +436,65 @@ export default function RiderHomeScreen() {
           "Destination",
         fare: activeRide.fareAmount,
       }
-    : availableRide ?
+    : activeDeliveryOrder ?
       {
         from:
-          availableRide.pickup?.line1 ?? availableRide.pickup?.city ?? "Pickup",
-        to: availableRide.dropoffCity ?? "Destination",
-        fare: availableRide.estimatedFare,
+          activeDeliveryOrder.pickup?.storeName ??
+          activeDeliveryOrder.pickup?.line1 ??
+          activeDeliveryOrder.pickup?.city ??
+          "Store",
+        to:
+          activeDeliveryOrder.dropoff?.label ??
+          activeDeliveryOrder.dropoff?.line1 ??
+          activeDeliveryOrder.dropoff?.city ??
+          "Customer",
+        fare: activeDeliveryOrder.deliveryFee ?? activeDeliveryOrder.orderTotal,
       }
     : null;
-  const showAccept = !activeRide && !!availableRide;
-  const showAdvance = !!activeRide && !!action;
-  const showChat = !!activeRide && CHAT_ENABLED.includes(activeRide.status);
-  const busy = active.updating || board.accepting;
+
+  // Offers are hidden entirely while a task is active — one job at a time.
+  const offers: TaskOffer[] = [];
+  if (!hasActiveTask && availableRide) {
+    offers.push({
+      key: "ride",
+      kind: "ride",
+      label: "Ride request",
+      from:
+        availableRide.pickup?.line1 ?? availableRide.pickup?.city ?? "Pickup",
+      to: availableRide.dropoffCity ?? "Destination",
+      fare: availableRide.estimatedFare,
+      accepting: board.accepting,
+      onAccept: onAcceptRide,
+    });
+  }
+  if (!hasActiveTask && availableDelivery) {
+    offers.push({
+      key: "delivery",
+      kind: "delivery",
+      label: "Food delivery",
+      from:
+        availableDelivery.pickup?.storeName ??
+        availableDelivery.pickup?.line1 ??
+        availableDelivery.pickup?.city ??
+        "Store",
+      to: availableDelivery.dropoffCity ?? "Customer",
+      fare: availableDelivery.deliveryFee,
+      accepting: deliveryBoard.accepting,
+      onAccept: onAcceptDelivery,
+    });
+  }
+
+  const loadingOffers =
+    !hasActiveTask &&
+    offers.length === 0 &&
+    (board.loading || deliveryBoard.loading);
+  const taskError =
+    board.error || deliveryBoard.error || active.error || activeDelivery.error;
+  const busy =
+    active.updating ||
+    activeDelivery.updating ||
+    board.accepting ||
+    deliveryBoard.accepting;
 
   const tripsValue = loading ? "…" : String(stats?.todayTrips ?? 0);
   const earningsValue =
@@ -474,90 +628,128 @@ export default function RiderHomeScreen() {
               <Text style={s.viewAllText}>View all ›</Text>
             </Pressable>
           </View>
-          <View style={s.request}>
-            <View style={s.requestIcon}>
-              <Icon name="ride" />
-            </View>
-            <View style={s.requestDetails}>
-              <Text style={s.requestTitle}>{title}</Text>
-              {board.loading && !route ?
-                <View style={s.loadingRow}>
-                  <ActivityIndicator size="small" color={ink} />
-                  <Text style={s.loadingText}>Checking for requests…</Text>
-                </View>
-              : route ?
-                <>
-                  <View style={s.routeRow}>
-                    <View style={s.pickupDot} />
-                    <Text style={s.routeText}>{route.from}</Text>
-                  </View>
-                  <View style={s.routeConnector} />
-                  <View style={s.routeRow}>
-                    <View style={s.destinationDot} />
-                    <Text style={s.routeText}>{route.to}</Text>
-                  </View>
-                  {route.fare != null && (
-                    <Text style={s.fareText}>Fare: {money(route.fare)}</Text>
-                  )}
-                  {!online && !activeRide && (
-                    <Text style={s.offlineNote}>
-                      Go online to accept this ride.
-                    </Text>
-                  )}
-                </>
-              : <Text style={s.emptyText}>
-                  {online ?
-                    "No open requests right now. Pull to refresh."
-                  : "Go online to see ride requests."}
-                </Text>
-              }
-            </View>
-            {showChat && activeRide && (
-              <View style={s.chatRow}>
-                <ChatButton
-                  rideId={activeRide.rideId}
-                  title={activeRide.customer?.fullName ?? "Customer"}
-                  label="Message customer"
-                />
-                <CallButton
-                  rideId={activeRide.rideId}
-                  title={activeRide.customer?.fullName ?? "Customer"}
-                  label="Call customer"
-                />
+          {(activeRide || activeDeliveryOrder) && activeTitle && activeRoute ? (
+            <View style={s.request}>
+              <View style={s.requestIcon}>
+                <Icon name={activeDeliveryOrder ? "food" : "ride"} />
               </View>
-            )}
-            {showAccept && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Accept ride request"
-                disabled={!online || busy}
-                onPress={onAccept}
-                style={({ pressed }) => [
-                  s.accept,
-                  (!online || busy) && s.disabled,
-                  pressed && s.pressed,
-                ]}>
-                {board.accepting ?
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                : <Text style={s.acceptText}>Accept</Text>}
-              </Pressable>
-            )}
-            {showAdvance && action && (
-              <Pressable
-                accessibilityRole="button"
-                disabled={busy}
-                onPress={onAdvance}
-                style={({ pressed }) => [
-                  s.accept,
-                  busy && s.disabled,
-                  pressed && s.pressed,
-                ]}>
-                {active.updating ?
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                : <Text style={s.acceptText}>{action.label}</Text>}
-              </Pressable>
-            )}
-          </View>
+              <View style={s.requestDetails}>
+                <Text style={s.kindBadge}>
+                  {activeDeliveryOrder ? "Food delivery" : "Ride"}
+                </Text>
+                <Text style={s.requestTitle}>{activeTitle}</Text>
+                <View style={s.routeRow}>
+                  <View style={s.pickupDot} />
+                  <Text style={s.routeText}>{activeRoute.from}</Text>
+                </View>
+                <View style={s.routeConnector} />
+                <View style={s.routeRow}>
+                  <View style={s.destinationDot} />
+                  <Text style={s.routeText}>{activeRoute.to}</Text>
+                </View>
+                <Text style={s.fareText}>Fare: {money(activeRoute.fare)}</Text>
+              </View>
+              {activeRide && CHAT_ENABLED.includes(activeRide.status) && (
+                <View style={s.chatRow}>
+                  <ChatButton
+                    rideId={activeRide.rideId}
+                    title={activeRide.customer?.fullName ?? "Customer"}
+                    label="Message customer"
+                  />
+                  <CallButton
+                    rideId={activeRide.rideId}
+                    title={activeRide.customer?.fullName ?? "Customer"}
+                    label="Call customer"
+                  />
+                </View>
+              )}
+              {(rideAction || deliveryAction) && (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={activeRide ? onAdvanceRide : onAdvanceDelivery}
+                  style={({ pressed }) => [
+                    s.accept,
+                    busy && s.disabled,
+                    pressed && s.pressed,
+                  ]}>
+                  {busy ?
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  : <Text style={s.acceptText}>
+                      {(activeRide ? rideAction : deliveryAction)?.label}
+                    </Text>}
+                </Pressable>
+              )}
+            </View>
+          ) : offers.length > 0 ? (
+            <View style={s.offerList}>
+              {offers.map((offer) => (
+                <View key={offer.key} style={s.request}>
+                  <View style={s.requestIcon}>
+                    <Icon name={offer.kind === "delivery" ? "food" : "ride"} />
+                  </View>
+                  <View style={s.requestDetails}>
+                    <Text style={s.kindBadge}>{offer.label}</Text>
+                    <Text style={s.requestTitle}>New request</Text>
+                    <View style={s.routeRow}>
+                      <View style={s.pickupDot} />
+                      <Text style={s.routeText}>{offer.from}</Text>
+                    </View>
+                    <View style={s.routeConnector} />
+                    <View style={s.routeRow}>
+                      <View style={s.destinationDot} />
+                      <Text style={s.routeText}>{offer.to}</Text>
+                    </View>
+                    {offer.fare != null && (
+                      <Text style={s.fareText}>Fare: {money(offer.fare)}</Text>
+                    )}
+                    {!online && (
+                      <Text style={s.offlineNote}>
+                        Go online to accept this task.
+                      </Text>
+                    )}
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Accept ${offer.label}`}
+                    disabled={!online || busy || offer.accepting}
+                    onPress={offer.onAccept}
+                    style={({ pressed }) => [
+                      s.accept,
+                      (!online || busy || offer.accepting) && s.disabled,
+                      pressed && s.pressed,
+                    ]}>
+                    {offer.accepting ?
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    : <Text style={s.acceptText}>Accept</Text>}
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <View style={s.request}>
+              <View style={s.requestIcon}>
+                <Icon name="ride" />
+              </View>
+              <View style={s.requestDetails}>
+                <Text style={s.requestTitle}>No Requests</Text>
+                {loadingOffers ?
+                  <View style={s.loadingRow}>
+                    <ActivityIndicator size="small" color={ink} />
+                    <Text style={s.loadingText}>
+                      Checking for rides and orders…
+                    </Text>
+                  </View>
+                : <Text style={s.emptyText}>
+                    {taskError ||
+                      (online ?
+                        "No open rides or food orders. Pull to refresh."
+                      : "Go online to see ride and food delivery requests.")}
+                  </Text>
+                }
+              </View>
+            </View>
+          )}
           <Text style={s.demo}>
             Live trips, earnings, requests, ride flow, tracking & ratings
           </Text>
@@ -968,6 +1160,18 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     alignSelf: "flex-start",
+  },
+  offerList: { gap: 10 },
+  kindBadge: {
+    alignSelf: "flex-start",
+    backgroundColor: "#FBEBD9",
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginBottom: 6,
+    color: ink,
+    fontSize: 11,
+    fontWeight: "700",
   },
   requestDetails: { flex: 1, minWidth: 158 },
   requestTitle: {

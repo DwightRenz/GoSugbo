@@ -1,6 +1,7 @@
 import { File } from "expo-file-system";
 import { request } from "@/lib/api";
 import { formatPlace } from "@/lib/format";
+import type { DeliveryDetail } from "@/types/order";
 import type { AvailableRide, Ride } from "@/types/ride";
 
 export type RiderProfile = {
@@ -90,6 +91,15 @@ export function updateRiderLocation(rideId: number, lat: number, lng: number) {
   });
 }
 
+/** General rider GPS push; the backend forwards it to an active delivery too. */
+export function updateMyLocation(lat: number, lng: number) {
+  return request<RiderProfile>("/api/riders/me/location", {
+    method: "PATCH",
+    auth: true,
+    body: { lat, lng },
+  });
+}
+
 export type RiderStats = {
   todayTrips: number;
   todayEarnings: number;
@@ -111,6 +121,7 @@ function isSameLocalDay(iso: string | null, ref: Date): boolean {
 export function computeRiderStats(
   rides: Ride[],
   profile: RiderProfile | null,
+  deliveries: DeliveryDetail[] = [],
 ): RiderStats {
   const now = new Date();
   let todayTrips = 0;
@@ -126,6 +137,16 @@ export function computeRiderStats(
     }
   }
 
+  // Food deliveries count as trips too — the rider's pay is the delivery fee.
+  for (const d of deliveries) {
+    if (d.status !== "completed") continue;
+    totalCompleted += 1;
+    if (isSameLocalDay(d.deliveredAt ?? d.createdAt, now)) {
+      todayTrips += 1;
+      todayEarnings += d.deliveryFee ?? d.orderTotal ?? 0;
+    }
+  }
+
   return {
     todayTrips,
     todayEarnings,
@@ -138,7 +159,9 @@ export function computeRiderStats(
 // ---------------------------------------------------------------- earnings
 
 export type EarningsTrip = {
-  rideId: number;
+  /** Prefixed so a ride and a delivery can never share a React key. */
+  id: string;
+  kind: "ride" | "delivery";
   route: string;
   completedAt: string;
   fare: number;
@@ -149,10 +172,26 @@ export function toEarningsTrip(r: Ride): EarningsTrip {
   const from = formatPlace(r.pickup, "Pickup");
   const to = formatPlace(r.dropoff, "Destination");
   return {
-    rideId: r.rideId,
+    id: `ride-${r.rideId}`,
+    kind: "ride",
     route: `${from} → ${to}`,
     completedAt: r.completedAt ?? r.requestedAt,
     fare: r.fareAmount ?? 0,
+  };
+}
+
+/** Map a completed food Delivery to the same earnings shape. */
+export function toDeliveryEarningsTrip(d: DeliveryDetail): EarningsTrip {
+  const from =
+    d.pickup?.storeName ?? d.pickup?.line1 ?? d.pickup?.city ?? "Store";
+  const to =
+    d.dropoff?.label ?? d.dropoff?.line1 ?? d.dropoff?.city ?? "Customer";
+  return {
+    id: `delivery-${d.id}`,
+    kind: "delivery",
+    route: `${from} → ${to}`,
+    completedAt: d.deliveredAt ?? d.pickupAt ?? d.createdAt,
+    fare: d.deliveryFee ?? d.orderTotal ?? 0,
   };
 }
 
@@ -161,6 +200,19 @@ export function selectCompletedTrips(rides: Ride[]): EarningsTrip[] {
   return rides
     .filter((r) => r.status === "completed")
     .map(toEarningsTrip)
+    .sort(
+      (a, b) =>
+        new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime(),
+    );
+}
+
+/** Returns only completed food deliveries, newest first. */
+export function selectCompletedDeliveries(
+  deliveries: DeliveryDetail[],
+): EarningsTrip[] {
+  return deliveries
+    .filter((d) => d.status === "completed")
+    .map(toDeliveryEarningsTrip)
     .sort(
       (a, b) =>
         new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime(),

@@ -21,8 +21,12 @@ export function routeNotification(n: Notification): void {
     }
     case "order_status":
     case "delivery_assigned": {
-      // No dedicated order screen yet — drop the user on Home.
-      router.push("/home");
+      const orderId = Number(data.orderId);
+      if (Number.isFinite(orderId) && orderId > 0) {
+        router.push(`/order-detail?orderId=${orderId}`);
+      } else {
+        router.push("/my-orders");
+      }
       return;
     }
     case "chat_message": {

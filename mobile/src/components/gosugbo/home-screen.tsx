@@ -111,7 +111,7 @@ export default function HomeScreen() {
 
             <Pressable
               accessibilityRole="button"
-              onPress={() => preview("Food delivery")}
+              onPress={() => router.push("/place-order")}
               style={({ pressed }) => [
                 styles.serviceCard,
                 styles.foodCard,
@@ -147,7 +147,7 @@ export default function HomeScreen() {
 
             <Pressable
               accessibilityRole="button"
-              onPress={() => preview("All orders")}
+              onPress={() => router.push("/my-orders")}
               style={styles.viewAllButton}>
               <Text style={styles.viewAllText}>View all</Text>
               <Image
@@ -161,9 +161,42 @@ export default function HomeScreen() {
 
           <Pressable
             accessibilityRole="button"
+            onPress={() => router.push("/my-orders")}
+            style={({ pressed }) => [
+              styles.orderCard,
+              pressed && styles.pressed,
+            ]}>
+            <View style={styles.orderIcon}>
+              <Image
+                source={icons.food}
+                style={styles.iconImage}
+                resizeMode="contain"
+                accessible={false}
+              />
+            </View>
+
+            <View style={styles.orderDetails}>
+              <Text style={styles.orderTitle}>Your food orders</Text>
+
+              <Text style={styles.orderDescription}>
+                Track deliveries & order history
+              </Text>
+            </View>
+
+            <Image
+              source={icons.rightArrow}
+              style={styles.smallArrowImage}
+              resizeMode="contain"
+              accessible={false}
+            />
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
             onPress={() => router.push("/my-rides")}
             style={({ pressed }) => [
               styles.orderCard,
+              styles.ridesOrderCard,
               pressed && styles.pressed,
             ]}>
             <View style={styles.orderIcon}>
@@ -179,7 +212,7 @@ export default function HomeScreen() {
               <Text style={styles.orderTitle}>Your rides</Text>
 
               <Text style={styles.orderDescription}>
-                View trips, receipts & food orders
+                View trips & receipts
               </Text>
             </View>
 
@@ -219,6 +252,8 @@ export default function HomeScreen() {
 
                   if (item.name === "Home") {
                     setMessage("");
+                  } else if (item.name === "Orders") {
+                    router.push("/my-orders");
                   } else {
                     preview(item.name);
                   }
@@ -515,6 +550,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#F0D8C4",
     boxShadow: "0 6px 18px rgba(109, 56, 31, 0.05)",
+  },
+  ridesOrderCard: {
+    marginTop: 10,
   },
   orderIcon: {
     width: 49,

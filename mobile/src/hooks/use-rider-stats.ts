@@ -6,6 +6,8 @@ import {
   type RiderProfile,
   type RiderStats,
 } from "@/services/riderService";
+import { fetchMyDeliveries } from "@/services/orderService";
+import type { DeliveryDetail } from "@/types/order";
 import type { Ride } from "@/types/ride";
 
 export type RiderStatsState = {
@@ -33,20 +35,22 @@ export function useRiderStats(): RiderStatsState {
 
     (async () => {
       try {
-        const [ridesPage, profile] = await Promise.all([
+        const [ridesPage, deliveriesPage, profile] = await Promise.all([
           fetchMyRidesAsRider(0, 100).catch(() => null),
+          fetchMyDeliveries(0, 100).catch(() => null),
           fetchMyRiderProfile().catch(() => null as RiderProfile | null),
         ]);
         if (!active) return;
 
-        if (ridesPage == null && profile == null) {
+        if (ridesPage == null && deliveriesPage == null && profile == null) {
           setError("Could not load rider stats.");
           setStats(null);
           return;
         }
 
         const rides: Ride[] = ridesPage?.content ?? [];
-        setStats(computeRiderStats(rides, profile));
+        const deliveries: DeliveryDetail[] = deliveriesPage?.content ?? [];
+        setStats(computeRiderStats(rides, profile, deliveries));
         setError("");
       } catch (e: any) {
         if (!active) return;

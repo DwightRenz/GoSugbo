@@ -134,6 +134,7 @@ public final class DeliveryDtos {
             @Schema(allowableValues = {"assigned", "accepted", "arrived_store", "picked_up",
                     "in_transit", "arrived_customer", "completed", "failed", "cancelled"}) String status,
             BigDecimal orderTotal,
+            BigDecimal deliveryFee,
             PickupInfo pickup,
             DropoffInfo dropoff,
             LocalDateTime pickupAt,
@@ -150,6 +151,7 @@ public final class DeliveryDtos {
                     o == null ? null : o.getStatus().getValue(),
                     d.getRiderId(), d.getStatus().getValue(),
                     o == null ? null : o.getTotalAmount(),
+                    o == null ? null : o.getDeliveryFee(),
                     pickup, dropoff,
                     d.getPickupAt(), d.getDeliveredAt(), d.getDistanceKm(),
                     d.getProofImage(), d.getNotes(), d.getCreatedAt());

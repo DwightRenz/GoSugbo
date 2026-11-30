@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.Optional;
 
 public interface OrderRepository extends JpaRepository<Order, Integer> {
@@ -28,6 +29,9 @@ public interface OrderRepository extends JpaRepository<Order, Integer> {
     Page<Order> findByRiderIdOrderByPlacedAtDesc(Integer riderId, Pageable pageable);
 
     Page<Order> findByStatusAndRiderIdIsNullOrderByPlacedAtAsc(OrderStatus status, Pageable pageable);
+
+    Page<Order> findByStatusInAndRiderIdIsNullOrderByPlacedAtDesc(
+            Collection<OrderStatus> statuses, Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from Order o where o.orderId = :id")

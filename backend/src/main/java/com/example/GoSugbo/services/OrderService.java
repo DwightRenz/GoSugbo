@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
@@ -45,6 +46,7 @@ public class OrderService {
     private final AddressRepository addresses;
     private final StoreService storeService;
     private final PayMongoService payMongoService;
+    private final TrackingBroadcaster trackingBroadcaster;
 
     // ------------------------------------------------------------------ create
 
@@ -206,6 +208,10 @@ public class OrderService {
             throw ApiException.forbidden("You do not have access to this order");
         }
 
+        if (order.getRiderId() != null) {
+            throw ApiException.conflict("A rider is already handling this order");
+        }
+
         if (order.getStatus() != OrderStatus.PENDING
                 && order.getStatus() != OrderStatus.CONFIRMED) {
             throw ApiException.conflict(
@@ -261,6 +267,67 @@ public class OrderService {
         payments.save(payment);
 
         return new CheckoutResponse(result.checkoutUrl(), order.getOrderCode());
+    }
+
+    /**
+     * Verifies the checkout session against PayMongo and marks the payment paid if it succeeded.
+     * Called by the frontend poll while the "Pay now" button is visible, and when the customer
+     * returns to the order detail screen after paying.
+     */
+    @Transactional
+    public OrderResponse verifyCheckout(int customerId, int orderId) {
+        Order order = require(orderId);
+        if (!order.getCustomerId().equals(customerId)) {
+            throw ApiException.forbidden("You do not have access to this order");
+        }
+
+        Payment payment = payments.findByOrderId(orderId).orElse(null);
+        if (payment == null
+                || payment.getStatus() == PaymentStatus.PAID
+                || payment.getPaymongoCheckoutId() == null) {
+            return orderServiceBuild(order);
+        }
+
+        Map<String, Object> session = payMongoService.getCheckoutSession(payment.getPaymongoCheckoutId());
+        if (session == null) return orderServiceBuild(order);
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> attrs = (Map<String, Object>) session.get("attributes");
+        if (attrs == null) return orderServiceBuild(order);
+
+        // PayMongo nests status at payment_intent.attributes.status (or payments[0].attributes.status).
+        String intentStatus = null;
+        Object paymentsRaw = attrs.get("payments");
+        if (paymentsRaw instanceof List<?> list && !list.isEmpty()
+                && list.get(0) instanceof Map<?, ?> first) {
+            Object firstAttrs = first.get("attributes");
+            if (firstAttrs instanceof Map<?, ?> fa && fa.get("status") instanceof String s) {
+                intentStatus = s;
+            }
+        }
+        if (intentStatus == null) {
+            Object intentRaw = attrs.get("payment_intent");
+            if (intentRaw instanceof Map<?, ?> intentMap
+                    && intentMap.get("attributes") instanceof Map<?, ?> ia
+                    && ia.get("status") instanceof String s) {
+                intentStatus = s;
+            }
+        }
+
+        if ("succeeded".equalsIgnoreCase(intentStatus) || "paid".equalsIgnoreCase(intentStatus)) {
+            payment.setStatus(PaymentStatus.PAID);
+            payment.setPaidAt(LocalDateTime.now());
+            payments.save(payment);
+            trackingBroadcaster.paymentPaid(null, orderId, "paid");
+        }
+
+        List<OrderItem> items = orderItems.findByOrderIdOrderByItemIdAsc(orderId);
+        return OrderResponse.from(order, items, payments.findByOrderId(orderId).orElse(null));
+    }
+
+    private OrderResponse orderServiceBuild(Order order) {
+        List<OrderItem> items = orderItems.findByOrderIdOrderByItemIdAsc(order.getOrderId());
+        return OrderResponse.from(order, items, payments.findByOrderId(order.getOrderId()).orElse(null));
     }
 
     // ---------------------------------------------------------------- helpers

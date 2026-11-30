@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
+import { fetchMyDeliveries } from "@/services/orderService";
 import {
   fetchMyRidesAsRider,
+  selectCompletedDeliveries,
   selectCompletedTrips,
   type EarningsTrip,
 } from "@/services/riderService";
@@ -58,10 +60,26 @@ export function useRiderEarnings(): RiderEarningsState {
       if (active) setLoading(true);
     });
 
-    fetchMyRidesAsRider(0, 100)
-      .then((page) => {
+    Promise.all([
+      fetchMyRidesAsRider(0, 100).catch(() => null),
+      fetchMyDeliveries(0, 100).catch(() => null),
+    ])
+      .then(([ridesPage, deliveriesPage]) => {
         if (!active) return;
-        setTrips(selectCompletedTrips(page.content));
+        if (ridesPage == null && deliveriesPage == null) {
+          setError("Could not load earnings.");
+          setTrips([]);
+          return;
+        }
+        const combined = [
+          ...selectCompletedTrips(ridesPage?.content ?? []),
+          ...selectCompletedDeliveries(deliveriesPage?.content ?? []),
+        ].sort(
+          (a, b) =>
+            new Date(b.completedAt).getTime() -
+            new Date(a.completedAt).getTime(),
+        );
+        setTrips(combined);
         setError("");
       })
       .catch((e: any) => {

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import BackArrow from './back-arrow';
 import {
   ActivityIndicator,
-  ImageBackground,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -34,16 +34,17 @@ export function AuthShell({ children }: { children: ReactNode }) {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled">
-          <ImageBackground
-            source={require("../../../assets/auth/cebu-header.png")}
-            style={styles.header}
-            imageStyle={styles.headerImage}
-            resizeMode="cover">
+          <View style={styles.header}>
+            <Image
+              source={require("../../../assets/auth/cebu-header.png")}
+              style={[StyleSheet.absoluteFill, styles.headerImage]}
+              resizeMode="cover"
+            />
             <Text style={styles.logo}>
               <Text style={styles.logoAccent}>Go</Text>Sugbo·
             </Text>
             <Text style={styles.tagline}>Ride, Order, Explore Cebu</Text>
-          </ImageBackground>
+          </View>
 
           <View style={styles.form}>{children}</View>
         </ScrollView>

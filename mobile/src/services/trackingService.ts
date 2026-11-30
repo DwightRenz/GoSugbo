@@ -25,6 +25,19 @@ export type RideTrackingHandlers = {
   onConnected?: () => void;
 };
 
+export type DeliveryStatusBroadcast = {
+  rideId?: number | null;
+  deliveryId?: number | null;
+  status: string;
+  notes?: string | null;
+  timestamp?: string;
+};
+
+export type DeliveryTrackingHandlers = {
+  onStatus: (data: DeliveryStatusBroadcast) => void;
+  onError?: (message: string) => void;
+};
+
 /**
  * Connects to the STOMP broker and subscribes to a ride's
  * location / status / payment topics.
@@ -71,6 +84,50 @@ export function subscribeToRide(
         handlers.onPayment?.(JSON.parse(msg.body));
       } catch {
         /* ignore */
+      }
+    });
+  };
+
+  client.onStompError = (frame) => {
+    handlers.onError?.(frame.headers["message"] ?? "Tracking connection error");
+  };
+
+  client.onWebSocketError = () => {
+    handlers.onError?.("Cannot reach the tracking server");
+  };
+
+  client.activate();
+
+  return {
+    disconnect: () => {
+      void client.deactivate();
+    },
+  };
+}
+
+/**
+ * Subscribes to a food delivery's status channel. The rider's app broadcasts
+ * every status move here, so the customer can refetch immediately instead of
+ * waiting for a manual refresh.
+ */
+export function subscribeToDelivery(
+  deliveryId: number,
+  handlers: DeliveryTrackingHandlers,
+) {
+  const client = new Client({
+    brokerURL: wsUrl(),
+    reconnectDelay: 5000,
+    heartbeatIncoming: 10000,
+    heartbeatOutgoing: 10000,
+    debug: () => {},
+  });
+
+  client.onConnect = () => {
+    client.subscribe(`/topic/deliveries/${deliveryId}/status`, (msg: IMessage) => {
+      try {
+        handlers.onStatus(JSON.parse(msg.body));
+      } catch {
+        /* ignore malformed payloads */
       }
     });
   };

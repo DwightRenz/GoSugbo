@@ -148,6 +148,26 @@ public class OrderController {
                 AddressController.currentUserId(jwt), id, successUrl, cancelUrl);
     }
 
+    @PostMapping("/{id}/pay/verify")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    @Operation(summary = "Verify order payment status against PayMongo",
+            description = "Called by the app when the customer returns from PayMongo. Queries the "
+                    + "checkout session and, if the payment intent succeeded, marks the payment paid "
+                    + "and returns the updated order detail.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Order detail with updated payment status",
+                    content = @Content(schema = @Schema(implementation = OrderResponse.class))),
+            @ApiResponse(responseCode = "403", description = "Caller does not own this order",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "Order or payment not found",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public OrderResponse verifyPay(@Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
+                                             @PathVariable Integer id) {
+        return orderService.verifyCheckout(
+                AddressController.currentUserId(jwt), id);
+    }
+
     // --------------------------------------------------------- store owner
 
     @GetMapping("/stores/{storeId}")

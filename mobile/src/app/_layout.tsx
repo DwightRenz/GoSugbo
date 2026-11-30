@@ -37,6 +37,9 @@ function RootNavigator() {
         <Stack.Screen name="book-ride" />
         <Stack.Screen name="ride-tracking" />
         <Stack.Screen name="my-rides" />
+        <Stack.Screen name="place-order" />
+        <Stack.Screen name="my-orders" />
+        <Stack.Screen name="order-detail" />
       </Stack.Protected>
 
       <Stack.Protected guard={isAuthenticated && isRider}>

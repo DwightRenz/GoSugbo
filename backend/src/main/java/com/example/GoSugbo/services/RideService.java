@@ -27,6 +27,10 @@ public class RideService {
     private static final Set<RideStatus> ACTIVE = EnumSet.of(
             RideStatus.ACCEPTED, RideStatus.ARRIVED_PICKUP, RideStatus.IN_PROGRESS);
 
+    private static final Set<DeliveryStatus> ACTIVE_DELIVERIES = EnumSet.of(
+            DeliveryStatus.ASSIGNED, DeliveryStatus.ACCEPTED, DeliveryStatus.ARRIVED_STORE,
+            DeliveryStatus.PICKED_UP, DeliveryStatus.IN_TRANSIT, DeliveryStatus.ARRIVED_CUSTOMER);
+
     private static final Map<RideStatus, Set<RideStatus>> TRANSITIONS = Map.of(
             RideStatus.REQUESTED,      Set.of(RideStatus.ACCEPTED, RideStatus.CANCELLED),
             RideStatus.ACCEPTED,       Set.of(RideStatus.ARRIVED_PICKUP, RideStatus.CANCELLED),
@@ -43,6 +47,7 @@ public class RideService {
     private final AddressRepository addresses;
     private final UserRepository users;
     private final RiderProfileRepository riders;
+    private final DeliveryRepository deliveries;
     private final PaymentRepository payments;
     private final GoogleMapsService googleMapsService;
     private final TrackingBroadcaster trackingBroadcaster;
@@ -188,6 +193,7 @@ public class RideService {
             int riderId = ((Number) row[0]).intValue();
             User u = userById.get(riderId);
             if (u == null) continue;
+            if (deliveries.existsByRiderIdAndStatusIn(riderId, ACTIVE_DELIVERIES)) continue;
             BigDecimal rLat = (BigDecimal) row[5];
             BigDecimal rLng = (BigDecimal) row[6];
             double dist = haversineKm(lat.doubleValue(), lng.doubleValue(),
@@ -212,6 +218,9 @@ public class RideService {
         if (!profile.isAvailable()) throw ApiException.conflict("Go online before accepting rides");
         if (rides.existsByRiderIdAndStatusIn(riderId, ACTIVE)) {
             throw ApiException.conflict("You already have an active ride");
+        }
+        if (deliveries.existsByRiderIdAndStatusIn(riderId, ACTIVE_DELIVERIES)) {
+            throw ApiException.conflict("You have an active delivery; finish it before accepting rides");
         }
 
         Ride ride = rides.findByIdForUpdate(rideId)

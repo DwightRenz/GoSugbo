@@ -314,7 +314,7 @@ export default function RiderEarningsScreen() {
               </Text>
             </View>
           : visibleTrips.map((trip) => (
-              <TripCard key={trip.rideId} trip={trip} />
+              <TripCard key={trip.id} trip={trip} />
             ))
           }
 
@@ -583,19 +583,24 @@ export default function RiderEarningsScreen() {
 }
 
 function TripCard({ trip }: { trip: EarningsTrip }) {
+  const isDelivery = trip.kind === "delivery";
   return (
     <Pressable
       accessibilityRole="button"
       onPress={() =>
         Alert.alert(
           trip.route,
-          `${formatTripTime(trip.completedAt)}\n\nFare: ${money(trip.fare)}`,
+          `${isDelivery ? "Food delivery" : "Ride"} · ${formatTripTime(trip.completedAt)}\n\nEarnings: ${money(trip.fare)}`,
         )
       }
       style={({ pressed }) => [styles.tripCard, pressed && styles.pressed]}>
       <View style={styles.tripIcon}>
         <Image
-          source={require("../../assets/home/Motorcycle.png")}
+          source={
+            isDelivery
+              ? require("../../assets/home/Food.png")
+              : require("../../assets/home/Motorcycle.png")
+          }
           style={styles.motorcycle}
           resizeMode="contain"
           accessible={false}
@@ -603,7 +608,10 @@ function TripCard({ trip }: { trip: EarningsTrip }) {
       </View>
       <View style={styles.tripDetails}>
         <Text style={styles.tripRoute}>{trip.route}</Text>
-        <Text style={styles.tripTime}>{formatTripTime(trip.completedAt)}</Text>
+        <Text style={styles.tripTime}>
+          {isDelivery ? "Food delivery" : "Ride"} ·{" "}
+          {formatTripTime(trip.completedAt)}
+        </Text>
       </View>
       <View style={styles.tripAmountRow}>
         <Text style={styles.tripAmount}>{money(trip.fare)}</Text>

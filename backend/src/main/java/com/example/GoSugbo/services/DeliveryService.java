@@ -27,6 +27,15 @@ public class DeliveryService {
     private static final Set<RideStatus> ACTIVE_RIDES = EnumSet.of(
             RideStatus.ACCEPTED, RideStatus.ARRIVED_PICKUP, RideStatus.IN_PROGRESS);
 
+    /**
+     * Orders a rider may take. The customer app has no store console, so an
+     * order must become rider-visible as soon as it is placed instead of
+     * waiting for a store owner to mark it ready for pickup.
+     */
+    private static final Set<OrderStatus> RIDER_AVAILABLE = EnumSet.of(
+            OrderStatus.PENDING, OrderStatus.CONFIRMED,
+            OrderStatus.PREPARING, OrderStatus.READY_FOR_PICKUP);
+
     private static final Map<DeliveryStatus, Set<DeliveryStatus>> TRANSITIONS = Map.of(
             DeliveryStatus.ASSIGNED,         Set.of(DeliveryStatus.ACCEPTED, DeliveryStatus.CANCELLED),
             DeliveryStatus.ACCEPTED,         Set.of(DeliveryStatus.ARRIVED_STORE, DeliveryStatus.CANCELLED),
@@ -54,8 +63,8 @@ public class DeliveryService {
 
     @Transactional(readOnly = true)
     public Page<AvailableOrderResponse> listAvailable(Pageable pageable) {
-        Page<Order> page = orders.findByStatusAndRiderIdIsNullOrderByPlacedAtAsc(
-                OrderStatus.READY_FOR_PICKUP, pageable);
+        Page<Order> page = orders.findByStatusInAndRiderIdIsNullOrderByPlacedAtDesc(
+                RIDER_AVAILABLE, pageable);
         List<Order> list = page.getContent();
         if (list.isEmpty()) return page.map(o -> null);
 
@@ -97,12 +106,16 @@ public class DeliveryService {
         }
 
         Order order = lockOrder(orderId);
-        if (order.getStatus() != OrderStatus.READY_FOR_PICKUP || order.getRiderId() != null) {
+        if (!RIDER_AVAILABLE.contains(order.getStatus()) || order.getRiderId() != null) {
             throw ApiException.conflict("Order is no longer available");
         }
 
         Delivery d = createOrReuse(order.getOrderId(), riderId, DeliveryStatus.ACCEPTED);
         order.setRiderId(riderId);
+        // Let the customer see that their order was picked up by a rider.
+        if (order.getStatus() == OrderStatus.PENDING) {
+            order.setStatus(OrderStatus.CONFIRMED);
+        }
         orders.save(order);
         return build(d);
     }
@@ -127,10 +140,9 @@ public class DeliveryService {
         if (order.getRiderId() != null) {
             throw ApiException.conflict("Order already has a rider");
         }
-        if (order.getStatus() != OrderStatus.PREPARING
-                && order.getStatus() != OrderStatus.READY_FOR_PICKUP) {
+        if (!RIDER_AVAILABLE.contains(order.getStatus())) {
             throw ApiException.conflict(
-                    "A rider can only be assigned while the order is preparing or ready_for_pickup");
+                    "A rider can only be assigned while the order is waiting for pickup");
         }
 
         Delivery d = createOrReuse(order.getOrderId(), riderId, DeliveryStatus.ASSIGNED);
@@ -168,8 +180,8 @@ public class DeliveryService {
 
         switch (next) {
             case PICKED_UP -> {
-                if (order.getStatus() != OrderStatus.READY_FOR_PICKUP) {
-                    throw ApiException.conflict("The store has not marked this order ready for pickup yet");
+                if (!RIDER_AVAILABLE.contains(order.getStatus())) {
+                    throw ApiException.conflict("This order is no longer waiting for pickup");
                 }
                 order.setStatus(OrderStatus.PICKED_UP);
                 d.setPickupAt(LocalDateTime.now());
